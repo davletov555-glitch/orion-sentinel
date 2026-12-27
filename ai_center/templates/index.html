@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>AI Server Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div id="toast" class="toast hidden"></div>
+  <section id="login-view" class="hidden min-h-screen flex items-center justify-center p-6">
+    <form id="login-form" class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
+      <div class="mb-8">
+        <div class="text-3xl font-bold text-cyan-400">AI Center</div>
+        <p class="mt-2 text-sm text-slate-400">Server Command Center · защищённый вход</p>
+      </div>
+      <label class="label" for="login-username">Логин</label>
+      <input id="login-username" class="input" autocomplete="username" required value="admin">
+      <label class="label mt-4" for="login-password">Пароль</label>
+      <input id="login-password" class="input" type="password" autocomplete="current-password" required>
+      <button class="button primary mt-6 w-full" type="submit">Войти</button>
+      <p id="login-error" class="mt-4 text-sm text-rose-400"></p>
+    </form>
+  </section>
+
+  <section id="app-view" class="hidden min-h-screen flex flex-col">
+    <header class="border-b border-slate-800 bg-slate-900/95 px-4 py-3">
+      <div class="mx-auto flex max-w-[1800px] flex-wrap items-center gap-3">
+        <div class="mr-4 text-xl font-bold text-cyan-400">AI Center</div>
+        <span id="key-mistral" class="badge">Mistral: …</span>
+        <span id="key-gemini" class="badge">Gemini: …</span>
+        <button id="check-keys" class="button subtle" title="Повторить проверку API-ключей">Проверить ключи</button>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          <select id="model-select" class="input compact" title="Провайдер и модель">
+            <option value="auto">Auto · умный роутер</option>
+            <optgroup label="Mistral">
+              <option value="mistral:auto">Mistral · Auto</option>
+              <option value="mistral:mistral-large-latest">mistral-large-latest</option>
+              <option value="mistral:codestral-latest">codestral-latest</option>
+              <option value="mistral:mistral-small-latest">mistral-small-latest</option>
+            </optgroup>
+            <optgroup label="Gemini">
+              <option value="gemini:auto">Gemini · Auto</option>
+              <option value="gemini:gemini-2.5-pro">gemini-2.5-pro</option>
+              <option value="gemini:gemini-2.5-flash">gemini-2.5-flash</option>
+            </optgroup>
+          </select>
+          <button id="mode-toggle" class="button safe" title="Переключить режим выполнения инструментов">Safe Mode</button>
+          <span id="username" class="text-sm text-slate-400"></span>
+          <button id="logout" class="button subtle">Выход</button>
+        </div>
+      </div>
+      <nav class="mx-auto mt-3 flex max-w-[1800px] gap-2" aria-label="Основные разделы">
+        <button class="tab active" data-tab="chat">Чат с агентом</button>
+        <button class="tab" data-tab="terminal">Web Terminal</button>
+        <button class="tab" data-tab="files">Файлы и Google Drive</button>
+        <button class="tab" data-tab="monitor">Мониторинг</button>
+      </nav>
+    </header>
+
+    <main class="mx-auto grid w-full max-w-[1800px] flex-1 gap-4 p-4">
+      <section id="tab-chat" class="tab-panel grid min-h-0 gap-4 lg:grid-cols-[260px_1fr]">
+        <aside class="panel flex max-h-[75vh] flex-col p-3">
+          <button id="new-chat" class="button primary mb-3">＋ Новый чат</button>
+          <div id="conversation-list" class="min-h-0 flex-1 space-y-1 overflow-y-auto"></div>
+          <div class="mt-3 border-t border-slate-800 pt-3">
+            <div class="mb-2 text-xs font-semibold uppercase text-slate-500">Фоновые задачи</div>
+            <div id="job-list" class="max-h-40 space-y-1 overflow-y-auto text-xs"></div>
+          </div>
+        </aside>
+        <div class="panel flex min-h-[70vh] min-w-0 flex-col">
+          <div id="messages" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite"></div>
+          <div id="confirmations" class="space-y-2 px-4"></div>
+          <div id="attachment-list" class="flex flex-wrap gap-2 px-4 pt-2"></div>
+          <div class="border-t border-slate-800 p-4">
+            <textarea id="chat-input" class="input min-h-24 resize-y" placeholder="Задача агенту… Enter — отправить, Shift+Enter — новая строка"></textarea>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button id="send-chat" class="button primary">Отправить</button>
+              <label class="button subtle cursor-pointer">Прикрепить файл<input id="chat-file" type="file" class="hidden"></label>
+              <button id="background-job" class="button subtle">Фоновое выполнение</button>
+              <button id="clear-chat" class="button danger ml-auto">Очистить чат</button>
+            </div>
+            <div class="mt-2 text-xs text-slate-500"><span id="chat-status">WebSocket подключается…</span> · До 15 шагов агента · опасные действия аудируются</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-terminal" class="tab-panel panel hidden p-4">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <button id="terminal-reconnect" class="button primary">Подключить терминал</button>
+          <button id="terminal-to-chat" class="button subtle">Отправить вывод в чат ИИ</button>
+          <span class="text-xs text-slate-500">Интерактивный bash PTY · python3, htop, tail -f</span>
+        </div>
+        <div id="terminal" class="h-[70vh] w-full overflow-hidden rounded-lg bg-black p-2"></div>
+      </section>
+
+      <section id="tab-files" class="tab-panel hidden grid gap-4 lg:grid-cols-[360px_1fr]">
+        <div class="panel max-h-[75vh] overflow-y-auto p-3">
+          <div class="mb-3 flex flex-wrap gap-2">
+            <button class="button subtle file-root" data-path="/opt">/opt</button>
+            <button class="button subtle file-root" data-path="/mnt/gdrive">/mnt/gdrive</button>
+          </div>
+          <div class="mb-3 flex gap-2">
+            <input id="file-path" class="input compact" value="/opt" aria-label="Текущий путь">
+            <button id="file-open" class="button subtle">Открыть</button>
+          </div>
+          <div id="file-tree" class="space-y-1 text-sm"></div>
+        </div>
+        <div class="panel flex min-h-[70vh] flex-col p-4">
+          <div class="mb-3 flex flex-wrap gap-2">
+            <button id="file-save" class="button primary">Сохранить</button>
+            <button id="file-download" class="button subtle">Скачать</button>
+            <label class="button subtle cursor-pointer">Загрузить сюда<input id="file-upload" type="file" class="hidden"></label>
+            <button id="file-to-agent" class="button subtle">Передать файл агенту</button>
+          </div>
+          <div id="file-name" class="mb-2 text-sm text-slate-400">Выберите текстовый файл</div>
+          <textarea id="file-editor" class="input min-h-0 flex-1 font-mono text-xs" spellcheck="false"></textarea>
+        </div>
+      </section>
+
+      <section id="tab-monitor" class="tab-panel hidden space-y-4">
+        <div class="flex flex-wrap gap-2">
+          <button id="monitor-refresh" class="button primary">Обновить</button>
+          <button id="gdrive-sync" class="button subtle">Синхронизировать Google Drive</button>
+          <span class="py-2 text-xs text-slate-500">rclone copy · без удаления файлов назначения</span>
+        </div>
+        <div id="monitor-cards" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4"></div>
+        <div class="panel p-4">
+          <h2 class="mb-3 text-lg font-semibold">Службы systemd</h2>
+          <div class="max-h-[45vh] overflow-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400"><tr><th class="p-2">Служба</th><th>Active</th><th>Sub</th><th>Описание</th><th></th></tr></thead>
+              <tbody id="service-list"></tbody>
+            </table>
+          </div>
+        </div>
+        <pre id="service-logs" class="panel hidden max-h-96 overflow-auto p-4 text-xs"></pre>
+      </section>
+    </main>
+  </section>
+  <script src="/static/app.js"></script>
+</body>
+</html>

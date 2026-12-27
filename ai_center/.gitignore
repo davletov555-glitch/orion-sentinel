@@ -1,0 +1,10 @@
+.env
+venv/
+__pycache__/
+*.py[cod]
+data/*.db
+data/*.db-*
+data/uploads/*
+data/jobs/*
+audit.log
+.initial-password

@@ -1,0 +1,19 @@
+[Unit]
+Description=Google Drive rclone mount for AI Center
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=-/opt/ai_center/.env
+ExecStartPre=/usr/bin/mkdir -p /mnt/gdrive
+ExecStart=/opt/ai_center/venv/bin/python /opt/ai_center/gdrive_mount.py
+ExecStop=/bin/fusermount3 -u /mnt/gdrive
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
